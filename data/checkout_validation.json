@@ -1,0 +1,6 @@
+[
+  {"case_id": "missing_first_name", "first": "", "last": "Kumar", "postal": "560001", "error": "Error: First Name is required"},
+  {"case_id": "missing_last_name", "first": "Niranjan", "last": "", "postal": "560001", "error": "Error: Last Name is required"},
+  {"case_id": "missing_postal_code", "first": "Niranjan", "last": "Kumar", "postal": "", "error": "Error: Postal Code is required"},
+  {"case_id": "all_fields_empty", "first": "", "last": "", "postal": "", "error": "Error: First Name is required"}
+]
