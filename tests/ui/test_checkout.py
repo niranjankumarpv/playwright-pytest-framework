@@ -79,9 +79,10 @@ def test_back_home_after_order(cart_with):
 )
 def test_checkout_is_blocked_for_empty_cart(inventory_page):
     """Negative test: with nothing in the cart, Checkout must not leave the cart page.
-    History: strict xfail (bug) -> normal test (site fixed it) -> bug came back on
-    8 Dec 2026 and failed the nightly run. Now a non-strict xfail, because the site
-    under test is outside our control and its behaviour keeps changing."""
+    History: strict xfail (bug) -> normal test (one local run on 5 Dec 2026 looked fixed)
+    -> failed on every CI run from 5 to 10 Dec, because the bug is still there in CI.
+    Now a non-strict xfail: the site is outside our control and behaves inconsistently.
+    See docs/FAILURES_AND_FIXES.md, section 7."""
     cart = inventory_page.header.open_cart()
     cart.checkout_button.click()
     expect(cart.title).to_have_text("Your Cart")

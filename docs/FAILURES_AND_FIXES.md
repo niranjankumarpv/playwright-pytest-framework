@@ -186,10 +186,19 @@ with page.expect_popup() as popup_info:
 
 ---
 
-## 7. Nightly run red: the "fixed" bug came back (8 Dec 2026)
+## 7. CI red on every run: the "fixed" bug was never fixed in CI (5–10 Dec 2026)
 
-**Where it showed up:** the scheduled nightly run (#5, commit `2a2fd07`) failed in **both** regression jobs,
-Chromium and Firefox. Smoke passed. Results: Chromium 1 failed / 109 passed, Firefox 1 failed / 107 passed.
+**Where it showed up:** GitHub's failure email for nightly run #5 said only Firefox failed. Going back
+through the history showed **every CI run from #1 to #6 failed**, with the same single test, in **both**
+Chromium and Firefox:
+
+| Run | Trigger | Date | Result |
+|---|---|---|---|
+| #1 | Push of `2a2fd07` | 5 Dec | Failed (this test only) |
+| #2–#6 | Nightly | 6–10 Dec | Failed (this test only) |
+| #7 | Push of the fix `a3ef12c` | 10 Dec | **Success** (3m 12s) |
+
+Typical result: Chromium 1 failed / 109 passed, Firefox 1 failed / 107 passed. Smoke always passed.
 
 **Error**
 ```
@@ -199,14 +208,17 @@ Actual value: Checkout: Your Information
 14 x locator resolved to <span class="title" data-test="title">Checkout: Your Information</span>
 ```
 
-**Root cause (RCA):** not a framework or test-code defect. The site under test changed behaviour again.
-SauceDemo's empty-cart checkout bug has flipped back and forth:
+**Root cause (RCA):** not a framework or test-code defect. The fix in #2 was based on one local run,
+and the site does not behave the same way everywhere:
 
-| When | Site behaviour | State of the test |
+| When / where | Site behaviour | State of the test |
 |---|---|---|
 | First build | Bug present: checkout opens with an empty cart | Strict xfail |
-| 5 Dec live run (see #2) | Site fixed it | Strict xfail went red, so it became a normal test |
-| 8 Dec nightly | **Bug came back** | Normal test failed in every browser |
+| 5 Dec, local live run (see #2) | Empty cart was blocked (looked fixed) | Strict xfail went red, so it became a normal test |
+| 5–10 Dec, GitHub Actions (every run) | **Bug present**: "Checkout: Your Information" | Normal test failed in every browser |
+
+So the real mistake was in #2: concluding "the site fixed the bug" from a single local run, without
+confirming it in CI. SauceDemo's empty-cart checkout is inconsistent, so the test must accept both states.
 
 **Why it was not a flaky test:** the failure was identical in both browsers, reproduced on the rerun
 (`--reruns 1`), and the assertion message plus the aria snapshot show the page really is
@@ -215,7 +227,9 @@ SauceDemo's empty-cart checkout bug has flipped back and forth:
 **How it was diagnosed:**
 1. GitHub's failure email said only Firefox failed. The run summary showed both regression jobs had exit code 1.
 2. The job log's `short test summary info` named the one failing test and its actual value.
-3. The test history (#2 above) showed this exact behaviour had already changed once before.
+3. The Actions history showed the same failure on every run since the first push, so nothing "broke" on
+   8 Dec: the test had never passed in CI.
+4. The test history (#2 above) showed the local run on 5 Dec had seen the opposite behaviour.
 
 **Fix:** a non-strict xfail with the reason and history written into the test:
 ```python
@@ -233,7 +247,12 @@ def test_checkout_is_blocked_for_empty_cart(inventory_page):
 - Strict xfail stays the default in `pytest.ini` for every other known bug. Only this one, a site
   behaviour outside our control that keeps changing, gets `strict=False`.
 
+**Verified:** run #7 (push of `a3ef12c`) passed in both browsers.
+
 **Prevention:**
+- Never decide "the bug is fixed" from one local run. Confirm a behaviour change in CI before
+  changing a test's expectation.
+- Read every red CI email when it arrives. This failure went unnoticed for 6 runs.
 - If this test XPASSes for several nightly runs in a row, the fix is probably permanent: remove the xfail.
 - Any third-party behaviour that has changed twice gets a non-strict xfail plus a documented history,
   not another round of flipping.
@@ -244,7 +263,8 @@ reading CI logs.
 **Interview question:** *"A test that passed yesterday fails today and nobody changed the code. What do you do?"*
 > "First decide whose problem it is. In my framework the nightly run failed one checkout test in both browsers,
 > and it failed again on retry, so it wasn't flaky. The log showed the page had actually moved on to checkout.
-> SauceDemo had re-introduced a bug it had fixed a few days earlier. I didn't delete or weaken the assertion.
+> The Actions history showed it had failed on every CI run: my earlier conclusion that the site had fixed the
+> bug came from one local run and was wrong. I didn't delete or weaken the assertion.
 > I made it a non-strict xfail with the history in the docstring, so the suite stays green and the report
 > shows XFAIL while the bug is there and XPASS the day it's fixed."
 
