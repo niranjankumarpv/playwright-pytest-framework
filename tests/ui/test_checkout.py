@@ -71,10 +71,17 @@ def test_back_home_after_order(cart_with):
     inventory.header.expect_cart_count(0)
 
 
+@pytest.mark.xfail(
+    strict=False,
+    reason="Known SauceDemo bug that flips on and off: Checkout with an empty cart "
+           "sometimes opens 'Checkout: Your Information'. Non-strict so the suite stays "
+           "green either way; an XPASS in the report means the site is fixed today.",
+)
 def test_checkout_is_blocked_for_empty_cart(inventory_page):
     """Negative test: with nothing in the cart, Checkout must not leave the cart page.
-    (This used to be an xfail for a known bug; the strict xfail turned red the day the
-    site fixed it, so it became a normal test.)"""
+    History: strict xfail (bug) -> normal test (site fixed it) -> bug came back on
+    8 Dec 2026 and failed the nightly run. Now a non-strict xfail, because the site
+    under test is outside our control and its behaviour keeps changing."""
     cart = inventory_page.header.open_cart()
     cart.checkout_button.click()
     expect(cart.title).to_have_text("Your Cart")

@@ -186,6 +186,70 @@ with page.expect_popup() as popup_info:
 
 ---
 
+## 7. Nightly run red: the "fixed" bug came back (8 Dec 2026)
+
+**Where it showed up:** the scheduled nightly run (#5, commit `2a2fd07`) failed in **both** regression jobs,
+Chromium and Firefox. Smoke passed. Results: Chromium 1 failed / 109 passed, Firefox 1 failed / 107 passed.
+
+**Error**
+```
+FAILED tests/ui/test_checkout.py::test_checkout_is_blocked_for_empty_cart[chromium]
+AssertionError: Locator expected to have text 'Your Cart'
+Actual value: Checkout: Your Information
+14 x locator resolved to <span class="title" data-test="title">Checkout: Your Information</span>
+```
+
+**Root cause (RCA):** not a framework or test-code defect. The site under test changed behaviour again.
+SauceDemo's empty-cart checkout bug has flipped back and forth:
+
+| When | Site behaviour | State of the test |
+|---|---|---|
+| First build | Bug present: checkout opens with an empty cart | Strict xfail |
+| 5 Dec live run (see #2) | Site fixed it | Strict xfail went red, so it became a normal test |
+| 8 Dec nightly | **Bug came back** | Normal test failed in every browser |
+
+**Why it was not a flaky test:** the failure was identical in both browsers, reproduced on the rerun
+(`--reruns 1`), and the assertion message plus the aria snapshot show the page really is
+"Checkout: Your Information". A flaky test fails randomly; this one failed because the product changed.
+
+**How it was diagnosed:**
+1. GitHub's failure email said only Firefox failed. The run summary showed both regression jobs had exit code 1.
+2. The job log's `short test summary info` named the one failing test and its actual value.
+3. The test history (#2 above) showed this exact behaviour had already changed once before.
+
+**Fix:** a non-strict xfail with the reason and history written into the test:
+```python
+@pytest.mark.xfail(
+    strict=False,
+    reason="Known SauceDemo bug that flips on and off: Checkout with an empty cart "
+           "sometimes opens 'Checkout: Your Information'. Non-strict so the suite stays "
+           "green either way; an XPASS in the report means the site is fixed today.",
+)
+def test_checkout_is_blocked_for_empty_cart(inventory_page):
+```
+- The assertion is unchanged. The test still checks the real requirement: an empty cart must block checkout.
+- The bug present gives XFAIL. The site fixed gives XPASS. Neither breaks CI, and the report always
+  shows which state the site is in.
+- Strict xfail stays the default in `pytest.ini` for every other known bug. Only this one, a site
+  behaviour outside our control that keeps changing, gets `strict=False`.
+
+**Prevention:**
+- If this test XPASSes for several nightly runs in a row, the fix is probably permanent: remove the xfail.
+- Any third-party behaviour that has changed twice gets a non-strict xfail plus a documented history,
+  not another round of flipping.
+
+**Concepts:** strict vs non-strict xfail, XPASS, product change vs flaky test vs test defect, `--reruns`,
+reading CI logs.
+
+**Interview question:** *"A test that passed yesterday fails today and nobody changed the code. What do you do?"*
+> "First decide whose problem it is. In my framework the nightly run failed one checkout test in both browsers,
+> and it failed again on retry, so it wasn't flaky. The log showed the page had actually moved on to checkout.
+> SauceDemo had re-introduced a bug it had fixed a few days earlier. I didn't delete or weaken the assertion.
+> I made it a non-strict xfail with the history in the docstring, so the suite stays green and the report
+> shows XFAIL while the bug is there and XPASS the day it's fixed."
+
+---
+
 ## Debugging approach used every time
 
 1. **Read the full error.** Playwright errors list the locator, what it matched, and the call log.
